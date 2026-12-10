@@ -5,6 +5,10 @@
     var script = document.getElementById('typo3-cap-handler');
     if (!script || window.Typo3Cap) return;
     var config = JSON.parse(script.getAttribute('data-config'));
+    if (config.cspNonce) {
+        window.CAP_SCRIPT_NONCE = config.cspNonce;
+        window.CAP_CSS_NONCE = config.cspNonce;
+    }
     if (config.wasmUrl) window.CAP_CUSTOM_WASM_URL = new URL(config.wasmUrl, document.baseURI).href;
 
     var cookieName = config.cookieName;

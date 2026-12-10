@@ -61,6 +61,8 @@ All Page TSconfig keys below use the prefix `tx_typo3cap.`:
 | `CAP_WASM_URL` | `wasmUrl` | `cap_wasm_bg.wasm` beside a custom widget; otherwise Cap's default |
 | `CAP_BYPASS_USERNAME` | `bypassUsername` | empty |
 | `CAP_BYPASS_PASSWORD` | `bypassPassword` | empty |
+| `CAP_CSP_NONCE` | `cspNonce` | `true` |
+| `CAP_CSP_SOURCES` | `cspSources` | `true` |
 
 Fallback applies per setting. Explicit values such as `enabled = 0` or an empty `protectedPaths` override the environment too. Environment lookup supports `$_ENV`, `$_SERVER`, and `getenv()`. No static template is required, and the extension does not register default Page TSconfig values that would mask environment values.
 
@@ -89,7 +91,7 @@ plugin.tx_solr.index.queue.pages.indexer.authorization {
 
 Continuation records use TYPO3's persistent `hash` cache, and TYPO3 locks serialize verification and allowance updates across PHP workers. Keep that cache persistent. Multi-node deployments need a shared cache and a locking strategy shared across nodes, or sticky routing that keeps a visitor's requests on one node. A cache flush invalidates continuations safely.
 
-The extension always serves its bundled `cap-handler.js` through `?eID=typo3_cap_asset&v=9`. This works with Composer installations, subdirectories, and HTML `<base>` elements. To host the widget yourself, set `CAP_WIDGET_URL` to its public URL. With a custom widget URL, WASM automatically loads from `cap_wasm_bg.wasm` in the same directory. For example, `https://cap.example.com/assets/widget.js` uses `https://cap.example.com/assets/cap_wasm_bg.wasm`. Override this with `tx_typo3cap.wasmUrl` or `CAP_WASM_URL` if your file is elsewhere. The handler sets Cap's WASM URL before the widget loads, including on the initial challenge page. See [Cap's asset server documentation](https://capjs.js.org/guide/standalone/options#asset-server).
+The extension always serves its bundled `cap-handler.js` through `?eID=typo3_cap_asset&v=10`. This works with Composer installations, subdirectories, and HTML `<base>` elements. To host the widget yourself, set `CAP_WIDGET_URL` to its public URL. With a custom widget URL, WASM automatically loads from `cap_wasm_bg.wasm` in the same directory. For example, `https://cap.example.com/assets/widget.js` uses `https://cap.example.com/assets/cap_wasm_bg.wasm`. Override this with `tx_typo3cap.wasmUrl` or `CAP_WASM_URL` if your file is elsewhere. The handler sets Cap's WASM URL before the widget loads, including on the initial challenge page. See [Cap's asset server documentation](https://capjs.js.org/guide/standalone/options#asset-server).
 
 The asset server exposes four files. This extension uses Cap's invisible programmatic mode:
 
@@ -102,9 +104,20 @@ The asset server exposes four files. This extension uses Cap's invisible program
 
 The pinned widget includes its own WASM bindings and loads the binary directly, so it does not import `cap_wasm.js`. Both assets used by this extension load from the configured asset server when a custom widget URL is set.
 
-A Content Security Policy must permit the widget, handler, solver resources, and Cap's blob workers; see [Cap's widget documentation](https://capjs.js.org/guide/widget.html). The extension does not loosen your site's policy.
+A Content Security Policy must permit the widget, handler, solver resources, and Cap's blob workers; see [Cap's widget documentation](https://capjs.js.org/guide/widget.html). Two settings cover what the browser needs, and both are on by default:
+
+- `cspNonce` hands the request's CSP nonce to Cap. In the widget/form flow it is set as `window.CAP_CSS_NONCE`, because the widget injects its stylesheet into a shadow root, where an inline `<style>` is only accepted with a nonce; the same nonce also carries the inline script that sets `window.CAP_CUSTOM_WASM_URL`, so no `'unsafe-hashes'` source is needed. In the invisible middleware flow it is additionally set as `window.CAP_SCRIPT_NONCE` (and `window.CAP_CSS_NONCE`) before the Cap library executes, so the sandboxed `srcdoc` iframe in which Cap's instrumentation runs — and which inherits the page CSP — can execute its inline scripts under a strict, nonce-based policy. Requires TYPO3 v13, which issues the nonce; on v12 no nonce exists and the scripts are emitted without one. The policy still has to list `'nonce-proxy'` for `style-src`, otherwise TYPO3 has no nonce to issue and the widget renders unstyled.
+- `cspSources` adds the origin of `widgetUrl` and `wasmUrl` to `script-src`, `script-src-elem` and `connect-src`, plus `'wasm-unsafe-eval'` and `'unsafe-eval'` to `script-src`: the widget compiles its proof-of-work solver with WebAssembly, and Cap's instrumentation challenge verifies the JS engine with `eval()` and `new Function()`. That origin is configuration and differs per environment, so it cannot be hardcoded in the site's policy. Set it to `0` to manage the sources in the site's policy instead.
+
+Without either setting, a strict policy leaves the widget unstyled and it silently falls back to Cap's default jsDelivr URLs.
 
 Challenge completion reloads the requested page, preserving its query and fragment even when navigating before the next token is ready.
+
+## EXT:form integration
+
+Forms can protect themselves per form instead of by path. Include the **Cap Form Configuration (EXT:form)** static template on pages with forms, then add the **Cap (bot protection)** form element in the form editor. The element renders Cap's widget inside the form; the widget injects a hidden `cap-token` input on solve, and the bundled `Cap` validator verifies that token through Cap's `/siteverify` when the form is submitted.
+
+Form-only mode requires `enabled = 1` with an empty `protectedPaths`: the same-origin proxy stays active while no navigation is protected. Pages protected by the middleware can host forms too; both protections then apply independently. The widget loads from `CAP_WIDGET_URL` on unprotected form pages; with a custom widget URL, the WASM URL is configured automatically. The element hides itself on summary pages and in email finishers. It uses Cap's native `required` attribute, so the browser blocks submission until the token is solved, and the server validator rejects missing or already-used tokens with an inline error (`error_cap_generic` in `locallang.xlf`).
 
 ## Navigation and failures
 
@@ -128,3 +141,16 @@ Protected background requests started together in one event share a challenge wh
 The shared token travels in `X-Typo3-Cap-Token`, without consuming or overwriting navigation cookies. Solving is queued with one worker, while the HTTP requests can run concurrently. POST bodies and response handling are preserved. Failed preparation rejects the fetch promise or fires an XHR error; POSTs are not automatically retried. Synchronous XHR and requests from workers are not intercepted. A rejected API request returns `403 {"error":"cap_required"}`.
 
 A direct navigation before proof is ready, an expired continuation, or requests exceeding the duplicate/redirect allowances can still require the initial challenge page. Ordinary background failures stay unobtrusive. Navigation failures offer a retry button, and consecutive rejected solves stop after two automatic retries. Neither PHP sessions nor browser storage are required; cookies and JavaScript are required.
+
+## Migrating from typo3-hcaptcha
+
+1. Install this extension: `composer req subugoe/typo3-cap`. Keep `dreistromland/typo3-hcaptcha` installed until the migration has run.
+2. Run **Admin Tools → Upgrade → Migrate hCaptcha form elements to Cap**. The wizard rewrites every `.form.yaml` (`type: Hcaptcha` element and `Hcaptcha` validator become `type: Cap` / `Cap`), switches the `hcaptcha` static template include to the Cap one, and lists the remaining manual steps.
+3. Configure Cap as described under Configuration: `tx_typo3cap.siteKey`, `tx_typo3cap.secretKey`, and `tx_typo3cap.serviceUrl` (or the `CAP_*` environment variables). hCaptcha keys cannot be reused; create a site in your Cap server and use its keys.
+4. Remove the old extension: `composer rem dreistromland/typo3-hcaptcha`. Its TypoScript constants (`plugin.tx_hcaptcha.settings.*`) become unused and can be deleted.
+
+Semantics change from per-form hCaptcha checks to Cap's proof-of-work: the widget replaces the hCaptcha puzzle, failed verification shows the Cap widget error or the form validator's message instead of hCaptcha error codes, and a Cap server (trycap.dev) must be reachable.
+
+## Migrating from typo3-altcha
+
+The same upgrade flow: install this extension, run **Admin Tools → Upgrade → Migrate Altcha form elements to Cap** (rewrites `type: Altcha` elements and `Altcha` validators to `Cap`, switches the `altcha` static template include to the Cap one), then `composer rem bbysaeth/typo3-altcha`. The wizard lists the remaining manual steps: remove the `typo3-altcha` site set from your site's `config.yaml` if used, delete the unused `plugin.tx_altcha.settings.*` constants, and optionally drop the obsolete `tx_typo3altcha_domain_model_challenge` table.
