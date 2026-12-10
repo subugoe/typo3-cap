@@ -30,6 +30,11 @@ final readonly class CapTokenVerifierMiddleware implements MiddlewareInterface
         }
 
         $settings = $this->capService->getSettings($request);
+
+        if ($this->isTrustedIndexer($request, $settings)) {
+            return $handler->handle($request);
+        }
+
         if ('captcha_proxy' === $eID) {
             return $this->handleProxyRequest($request, $settings);
         }
@@ -94,6 +99,34 @@ final readonly class CapTokenVerifierMiddleware implements MiddlewareInterface
         }
 
         return $response;
+    }
+
+    private function isTrustedIndexer(ServerRequestInterface $request, array $settings): bool
+    {
+        $username = $settings['bypassUsername'];
+        $password = $settings['bypassPassword'];
+
+        if ('' === $username || '' === $password) {
+            return false;
+        }
+
+        $authorization = $request->getHeaderLine('Authorization');
+
+        if (!str_starts_with($authorization, 'Basic ')) {
+            return false;
+        }
+
+        $credentials = base64_decode(substr($authorization, 6), true);
+
+        if (false === $credentials) {
+            return false;
+        }
+
+        [$givenUsername, $givenPassword] =
+            array_pad(explode(':', $credentials, 2), 2, '');
+
+        return hash_equals($username, $givenUsername)
+            && hash_equals($password, $givenPassword);
     }
 
     private function isPathProtected(string $path, array $settings): bool

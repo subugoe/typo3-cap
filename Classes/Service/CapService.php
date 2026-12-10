@@ -32,6 +32,8 @@ final class CapService
             'timeout' => ['CAP_TIMEOUT', 5],
             'tokenTtl' => ['CAP_TOKEN_TTL', 300],
             'navigationTtl' => ['CAP_NAVIGATION_TTL', 10],
+            'bypassUsername' => ['CAP_BYPASS_USERNAME', ''],
+            'bypassPassword' => ['CAP_BYPASS_PASSWORD', ''],
             'cspNonce' => ['CAP_CSP_NONCE', true],
             'cspSources' => ['CAP_CSP_SOURCES', true],
         ];
