@@ -7,9 +7,8 @@ TYPO3:
             translationFiles:
               10: 'EXT:form/Resources/Private/Language/Database.xlf'
               1717171717: 'EXT:typo3_cap/Resources/Private/Language/locallang_cap.xlf'
-            dynamicRequireJsModules:
-              additionalViewModelModules:
-                1717171717: 'TYPO3/CMS/Typo3Cap/Backend/FormEditor/CapViewModel'
+            # No custom view model: core's Stage/SimpleTemplate already renders the
+            # validators container, which is all this element needs in the stage preview.
             formEditorPartials:
               FormElement-Cap: 'Stage/SimpleTemplate'
           formElementsDefinition:

@@ -22,14 +22,14 @@ return RectorConfig::configure()
         __DIR__.'/ext_emconf.php',
         __DIR__.'/ext_localconf.php',
     ])
-    ->withPhpVersion(PhpVersion::PHP_82)
+    ->withPhpVersion(PhpVersion::PHP_84)
     ->withSets([
         // Rector rules
         SetList::CODE_QUALITY,
-        LevelSetList::UP_TO_PHP_82,
+        LevelSetList::UP_TO_PHP_84,
         Typo3SetList::CODE_QUALITY,
         Typo3SetList::GENERAL,
-        Typo3LevelSetList::UP_TO_TYPO3_12,
+        Typo3LevelSetList::UP_TO_TYPO3_13,
     ])
     // To have a better analysis from PHPStan, we teach it here some more things
     ->withPHPStanConfigs([Typo3Option::PHPSTAN_FOR_RECTOR_PATH])
@@ -38,17 +38,22 @@ return RectorConfig::configure()
         AddVoidReturnTypeWhereNoReturnRector::class,
     ])
     ->withConfiguredRule(ExtEmConfRector::class, [
-        ExtEmConfRector::PHP_VERSION_CONSTRAINT => '8.2.0-8.4.99',
-        ExtEmConfRector::TYPO3_VERSION_CONSTRAINT => '12.0.0-14.3.99',
+        ExtEmConfRector::PHP_VERSION_CONSTRAINT => '8.2.0-8.5.99',
+        ExtEmConfRector::TYPO3_VERSION_CONSTRAINT => '13.4.0-14.3.99',
         ExtEmConfRector::ADDITIONAL_VALUES_TO_BE_REMOVED => [],
     ])
     ->withConfiguredRule(
         RemoveTypo3VersionChecksRector::class,
-        [RemoveTypo3VersionChecksRector::TARGET_VERSION => 14]
+        // Target 13: the v14 branch must survive, ext_localconf.php guards on it.
+        [RemoveTypo3VersionChecksRector::TARGET_VERSION => 13]
     )
     ->withSkip([
         // @see https://github.com/sabbelasichon/typo3-rector/issues/2536
         __DIR__.'/**/Configuration/ExtensionBuilder/*',
+        // The Typo3Version guard is intentional dual-support code, never rewrite it away.
+        RemoveTypo3VersionChecksRector::class => [
+            __DIR__.'/ext_localconf.php',
+        ],
         NameImportingPostRector::class => [
             'ClassAliasMap.php',
         ],

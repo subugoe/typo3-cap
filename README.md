@@ -4,6 +4,13 @@ TYPO3 middleware that requires a [Cap](https://capjs.js.org/guide/) proof-of-wor
 
 Composer package: `subugoe/typo3-cap`. TYPO3 extension key: `typo3_cap`.
 
+## Requirements
+
+- TYPO3 **13.4 and 14.3** (both supported from the same code base)
+- PHP **8.2–8.5**
+
+TYPO3 v12 is no longer supported.
+
 ## How it works
 
 1. A protected request without a valid token receives a non-cacheable challenge page.
@@ -66,7 +73,7 @@ All Page TSconfig keys below use the prefix `tx_typo3cap.`:
 
 Fallback applies per setting. Explicit values such as `enabled = 0` or an empty `protectedPaths` override the environment too. Environment lookup supports `$_ENV`, `$_SERVER`, and `getenv()`. No static template is required, and the extension does not register default Page TSconfig values that would mask environment values.
 
-The middleware uses TYPO3's standard Page TSconfig API on both TYPO3 12.4 and 13.4, after site resolution and before eID handling or page rendering. Configure Cap at the site root using unconditional values. This keeps proof verification and background challenges consistent across pages, languages, and redirects.
+The middleware uses TYPO3's standard Page TSconfig API on both TYPO3 13.4 and 14.3, after site resolution and before eID handling or page rendering. Configure Cap at the site root using unconditional values. This keeps proof verification and background challenges consistent across pages, languages, and redirects.
 
 `CAP_TOKEN_TTL` controls how long a prepared token is kept. Set it no higher than your Cap server's token lifetime. Visible pages renew shortly before this interval, and react to the widget's token-expiry event. Hidden pages pause scheduled renewal and resume when shown. Navigation preparation uses at most two workers.
 
@@ -106,7 +113,7 @@ The pinned widget includes its own WASM bindings and loads the binary directly, 
 
 A Content Security Policy must permit the widget, handler, solver resources, and Cap's blob workers; see [Cap's widget documentation](https://capjs.js.org/guide/widget.html). Two settings cover what the browser needs, and both are on by default:
 
-- `cspNonce` hands the request's CSP nonce to Cap. In the widget/form flow it is set as `window.CAP_CSS_NONCE`, because the widget injects its stylesheet into a shadow root, where an inline `<style>` is only accepted with a nonce; the same nonce also carries the inline script that sets `window.CAP_CUSTOM_WASM_URL`, so no `'unsafe-hashes'` source is needed. In the invisible middleware flow it is additionally set as `window.CAP_SCRIPT_NONCE` (and `window.CAP_CSS_NONCE`) before the Cap library executes, so the sandboxed `srcdoc` iframe in which Cap's instrumentation runs — and which inherits the page CSP — can execute its inline scripts under a strict, nonce-based policy. Requires TYPO3 v13, which issues the nonce; on v12 no nonce exists and the scripts are emitted without one. The policy still has to list `'nonce-proxy'` for `style-src`, otherwise TYPO3 has no nonce to issue and the widget renders unstyled.
+- `cspNonce` hands the request's CSP nonce to Cap. In the widget/form flow it is set as `window.CAP_CSS_NONCE`, because the widget injects its stylesheet into a shadow root, where an inline `<style>` is only accepted with a nonce; the same nonce also carries the inline script that sets `window.CAP_CUSTOM_WASM_URL`, so no `'unsafe-hashes'` source is needed. In the invisible middleware flow it is additionally set as `window.CAP_SCRIPT_NONCE` (and `window.CAP_CSS_NONCE`) before the Cap library executes, so the sandboxed `srcdoc` iframe in which Cap's instrumentation runs — and which inherits the page CSP — can execute its inline scripts under a strict, nonce-based policy. TYPO3 13.4 and 14.3 both issue the nonce. The policy still has to list `'nonce-proxy'` for `style-src`, otherwise TYPO3 has no nonce to issue and the widget renders unstyled.
 - `cspSources` adds the origin of `widgetUrl` and `wasmUrl` to `script-src`, `script-src-elem` and `connect-src`, plus `'wasm-unsafe-eval'` and `'unsafe-eval'` to `script-src`: the widget compiles its proof-of-work solver with WebAssembly, and Cap's instrumentation challenge verifies the JS engine with `eval()` and `new Function()`. That origin is configuration and differs per environment, so it cannot be hardcoded in the site's policy. Set it to `0` to manage the sources in the site's policy instead.
 
 Without either setting, a strict policy leaves the widget unstyled and it silently falls back to Cap's default jsDelivr URLs.
@@ -115,7 +122,12 @@ Challenge completion reloads the requested page, preserving its query and fragme
 
 ## EXT:form integration
 
-Forms can protect themselves per form instead of by path. Include the **Cap Form Configuration (EXT:form)** static template on pages with forms, then add the **Cap (bot protection)** form element in the form editor. The element renders Cap's widget inside the form; the widget injects a hidden `cap-token` input on solve, and the bundled `Cap` validator verifies that token through Cap's `/siteverify` when the form is submitted.
+Forms can protect themselves per form instead of by path. Add the **Cap (bot protection)** form element in the form editor; the element renders Cap's widget inside the form, the widget injects a hidden `cap-token` input on solve, and the bundled `Cap` validator verifies that token through Cap's `/siteverify` when the form is submitted.
+
+The form configuration set is registered differently per TYPO3 version, and both paths are automatic — no manual `yamlConfigurations` entry is needed:
+
+- **TYPO3 v13.4:** the set is registered in both `plugin.tx_form` and `module.tx_form` TypoScript by `ext_localconf.php`. The **Cap Form Configuration (EXT:form)** static template still exists for backwards compatibility, but including it is a no-op.
+- **TYPO3 v14.3+:** the set is auto-discovered from `EXT:typo3_cap/Configuration/Form/Cap/config.yaml` (set name `subugoe/typo3-cap`, label "Cap form element and validator"). Disable it per form set via `disabledSets` if required. Any existing static template include becomes a no-op.
 
 Form-only mode requires `enabled = 1` with an empty `protectedPaths`: the same-origin proxy stays active while no navigation is protected. Pages protected by the middleware can host forms too; both protections then apply independently. The widget loads from `CAP_WIDGET_URL` on unprotected form pages; with a custom widget URL, the WASM URL is configured automatically. The element hides itself on summary pages and in email finishers. It uses Cap's native `required` attribute, so the browser blocks submission until the token is solved, and the server validator rejects missing or already-used tokens with an inline error (`error_cap_generic` in `locallang.xlf`).
 
@@ -142,10 +154,14 @@ The shared token travels in `X-Typo3-Cap-Token`, without consuming or overwritin
 
 A direct navigation before proof is ready, an expired continuation, or requests exceeding the duplicate/redirect allowances can still require the initial challenge page. Ordinary background failures stay unobtrusive. Navigation failures offer a retry button, and consecutive rejected solves stop after two automatic retries. Neither PHP sessions nor browser storage are required; cookies and JavaScript are required.
 
+## Upgrading
+
+This version drops TYPO3 v12 and supports TYPO3 13.4 and 14.3 from one code base. Cap form configuration is now auto-discovered on TYPO3 v14 — no static template include required; on v14 the previous include is a no-op.
+
 ## Migrating from typo3-hcaptcha
 
 1. Install this extension: `composer req subugoe/typo3-cap`. Keep `dreistromland/typo3-hcaptcha` installed until the migration has run.
-2. Run **Admin Tools → Upgrade → Migrate hCaptcha form elements to Cap**. The wizard rewrites every `.form.yaml` (`type: Hcaptcha` element and `Hcaptcha` validator become `type: Cap` / `Cap`), switches the `hcaptcha` static template include to the Cap one, and lists the remaining manual steps.
+2. Run **Admin Tools → Upgrade → Migrate hCaptcha form elements to Cap**. The wizard rewrites every `.form.yaml` (`type: Hcaptcha` element and `Hcaptcha` validator become `type: Cap` / `Cap`), switches the `hcaptcha` static template include to the Cap one on TYPO3 v13.4 (the include is a no-op since v14, where the set is auto-discovered), and lists the remaining manual steps.
 3. Configure Cap as described under Configuration: `tx_typo3cap.siteKey`, `tx_typo3cap.secretKey`, and `tx_typo3cap.serviceUrl` (or the `CAP_*` environment variables). hCaptcha keys cannot be reused; create a site in your Cap server and use its keys.
 4. Remove the old extension: `composer rem dreistromland/typo3-hcaptcha`. Its TypoScript constants (`plugin.tx_hcaptcha.settings.*`) become unused and can be deleted.
 
@@ -153,4 +169,4 @@ Semantics change from per-form hCaptcha checks to Cap's proof-of-work: the widge
 
 ## Migrating from typo3-altcha
 
-The same upgrade flow: install this extension, run **Admin Tools → Upgrade → Migrate Altcha form elements to Cap** (rewrites `type: Altcha` elements and `Altcha` validators to `Cap`, switches the `altcha` static template include to the Cap one), then `composer rem bbysaeth/typo3-altcha`. The wizard lists the remaining manual steps: remove the `typo3-altcha` site set from your site's `config.yaml` if used, delete the unused `plugin.tx_altcha.settings.*` constants, and optionally drop the obsolete `tx_typo3altcha_domain_model_challenge` table.
+The same upgrade flow: install this extension, run **Admin Tools → Upgrade → Migrate Altcha form elements to Cap** (rewrites `type: Altcha` elements and `Altcha` validators to `Cap`, switches the `altcha` static template include to the Cap one on TYPO3 v13.4 — a no-op since v14, where the set is auto-discovered), then `composer rem bbysaeth/typo3-altcha`. The wizard lists the remaining manual steps: remove the `typo3-altcha` site set from your site's `config.yaml` if used, delete the unused `plugin.tx_altcha.settings.*` constants, and optionally drop the obsolete `tx_typo3altcha_domain_model_challenge` table.
