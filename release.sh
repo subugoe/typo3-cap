@@ -15,16 +15,20 @@ fi
 
 VERSION="${TAG#v}"
 
+cd "$(dirname "$0")"
+
 # Ensure working tree is clean
 if [[ -n "$(git status --porcelain)" ]]; then
     echo "Working tree is not clean."
     exit 1
 fi
 
-# Update metadata
+# Update metadata. composer.json is read by composer/Packagist, ext_emconf.php
+# by the Extension Manager and TER - both must carry the same version.
 sed -i "s/'version' => '[^']*'/'version' => '${VERSION}'/" ext_emconf.php
+sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" composer.json
 
-git add ext_emconf.php
+git add ext_emconf.php composer.json
 git commit -m "Release ${TAG}"
 
 git tag -a "${TAG}" -m "Release ${TAG}"

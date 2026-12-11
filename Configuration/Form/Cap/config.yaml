@@ -1,0 +1,6 @@
+imports:
+  - { resource: 'EXT:typo3_cap/Configuration/Form/Yaml/BaseSetup.yaml' }
+
+name: subugoe/typo3-cap
+label: 'Cap form element and validator'
+priority: 100
